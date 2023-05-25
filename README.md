@@ -70,6 +70,8 @@ def read_data(path):
     return df
 ```
 
+Once we have read in the training and validation data to our local environment, we can split the data using the following defined function to create a separate training and validation set for each of the language conditions and their respective categories (i.e., three and seven labels).
+
 ```
 def split_data(df, condition):
 
@@ -93,9 +95,33 @@ def split_data(df, condition):
         
     return train, dev
  ```
+ We can train the classification task with the following function and evaluate the accuracy of the language.
  
- 
+ ```
+ def run_model(model_name, train, plm, path):
 
+    """Run XLM-RoBERTa Multi-Class Classification Model"""
+    
+    import os
+    import numpy as np
+    from simpletransformers.classification import ClassificationModel
+    
+    base_dir = r'{}'.format(path)
+    new_path = os.path.join(base_dir, model_name)
+    
+    if not os.path.exists(new_path):
+        os.makedirs(new_path)
+    
+    n = len(np.unique(train['labels']))
+    
+    model_args = {
+        "num_train_epochs": 8,
+        "optimizer": "AdamW",
+    }
+
+    model = ClassificationModel('xlmroberta', plm, num_labels=n, use_cuda=False, args=model_args)
+    model.train_model(train)
+ ```
 ## Major Milestones
 
 * Retrieve baseline measures for all conditions with XLM-Roberta with the same parameters.
