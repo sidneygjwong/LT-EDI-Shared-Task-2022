@@ -26,8 +26,9 @@ Instead of using individual PLMs for each language condition, we use XLM-RoBERTa
 
 ## Example Code
 
-```
+We will use the following code to read the annotated training (`train`) and validation (`dev`) sets provided by the organisers. We have included the training and development data in this GitHub repository.
 
+```
 def read_data(path):
 
     """Read and clean data"""
@@ -67,8 +68,33 @@ def read_data(path):
         df = pd.concat(dfs)
         
     return df
+```
 
 ```
+def split_data(df, condition):
+
+    """Create train and dev set"""
+    
+    import numpy as np
+    from datasets import Dataset, DatasetDict
+        
+    keep = [condition]
+    df = df[df.file.str.contains('|'.join(keep))]
+        
+    keys = np.unique(df['labels'])
+    values = np.arange(len(keys))
+        
+    dic = dict(zip(keys, values))
+        
+    df = df.replace({"labels": dic})
+    
+    mask = df['file'].str.contains('train')
+    train, dev = df[mask].drop('file', axis=1), df[~mask].drop('file', axis=1)
+        
+    return train, dev
+ ```
+ 
+ 
 
 ## Major Milestones
 
