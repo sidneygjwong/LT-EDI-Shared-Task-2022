@@ -20,19 +20,63 @@ The results found that English had high accuracy while Tamil and English-Tamil c
 
 ## Proposed Methodology
 
-Instead of using individual PLMs for each language condition, we use XLM-RoBERTa and with social media language data from Twitter (or Common Crawl) and using the same hyperparameters to test whether fine-tuning for register increases accuracy as measured by F1.
+Instead of using individual PLMs for each language condition, we use XLM-RoBERTa and with social media language data Twitter and using the same hyperparameters to test whether fine-tuning for register increases accuracy as measured by F1.
 
-## Workflow
+
+
+## Example Code
+
+Markup :  `code()`
+
+def read_data(path):
+
+    """Read and clean data"""
+
+    import os
+    import pandas as pd
+    import numpy as np
+
+    folder = os.listdir(r'{}'.format(path))    
+    
+    dfs = []
+
+    for f in folder:
+    
+        base_dir = r'{}'.format(path)
+        file = os.path.join(base_dir, f)
+        
+        if '7' in f:
+            data = pd.read_csv(file, index_col=None, header=None, skiprows=[0]).dropna()
+            data = data.rename({0:'text',1:'labels'}, axis=1)
+        elif 'spanish' in f:
+            data = pd.read_csv(file, index_col=0, header=None, skiprows=[0]).reset_index(drop=True)
+            data = data.replace({'labels' : {
+                'Transphobic':'Transphobia',
+                'Homophobic':'Homophobia'}})
+            data = data.rename({1:'text',2:'labels'}, axis=1)
+            data['labels'] = data['labels'].fillna('Non-anti-LGBT+ content')
+        else:
+            data = pd.read_csv(file, index_col=0, header=None, skiprows=[0])
+            data = data.rename({1:'text',2:'labels'}, axis=1)
+            
+        data = pd.DataFrame(data)
+        data['file'] = f
+        data['file'] = data.file.replace({'spanish':'spa_3'}, regex=True)
+        dfs.append(data)
+        
+        df = pd.concat(dfs)
+        
+    return df
+
+Markup : ```python
+         ```
+
+## Major Milestones
 
 * Retrieve baseline measures for all conditions with XLM-Roberta with the same parameters.
 * Retrain XLM-Roberta with social language media data.
 * Retrieve measures for all conditions with retrained XLM-Roberta.
 * Submit .tsv file to Codalab
-
-## For Discussion
-
-* Should we use the same
-* Should we pre-process the data (e.g., remove emojis and extra spaces)?
 
 ## References
 
