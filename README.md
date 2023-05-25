@@ -26,7 +26,7 @@ Instead of using individual PLMs for each language condition, we use XLM-RoBERTa
 
 ## Example Code
 
-Markup :  `code()`
+```
 
 def read_data(path):
 
@@ -68,8 +68,7 @@ def read_data(path):
         
     return df
 
-Markup : ```python
-         ```
+```
 
 ## Major Milestones
 
