@@ -70,7 +70,7 @@ def read_data(path):
     return df
 ```
 
-Once we have read in the training and validation data to our local environment, we can split the data using the following defined function to create a separate training and validation set for each of the language conditions and their respective categories (i.e., three and seven labels).
+Once we have read in the training and validation data to our local environment, we can split the data using the following defined function to create a separate training and validation set for each of the language conditions (such as English, Hindi, Malayalam, Spanish, and Tamil) and their respective categories (such as the three and seven labels).
 
 ```
 def split_data(df, condition):
@@ -95,7 +95,7 @@ def split_data(df, condition):
         
     return train, dev
  ```
- We can train the classification task with the following function and evaluate the accuracy of the language.
+We can train the classification task on the pre-trained language model (PLM) with the following function.
  
  ```
  def run_model(model_name, train, plm, path):
@@ -122,6 +122,180 @@ def split_data(df, condition):
     model = ClassificationModel('xlmroberta', plm, num_labels=n, use_cuda=False, args=model_args)
     model.train_model(train)
  ```
+ 
+ We can evaluate the effectiveness of the PLM with the following line of code:
+ 
+ ```
+ result, model_outputs, wrong_predictions = model.eval_model(dev)
+ ```
+ 
+As we intend to improve the accuracy of the PLM, we will need to fine-tune the PLM with additional data. Firstly, we download the unprocessed twitter data from DropBox to a local folder. In this case, we will only use one year's worth of data (2021). We also filter the data set for tweets originating in India.
+ 
+```
+def filter_data(path):
+
+    import os
+    import pandas as pd
+    from tqdm import tqdm
+    import re
+    
+    dirs = os.listdir(os.path.join(path, '!Original'))
+
+    new_path = os.path.join(path, 'india')
+
+    if not os.path.exists(new_path):
+        os.makedirs(new_path)
+
+    for file in tqdm(dirs, total=len(dirs)):
+
+        file_path = os.path.join(path, '!Original', file)
+        tw = pd.read_csv(file_path, compression = 'gzip', low_memory=False)
+        sub = tw[(tw.Country == "in")]
+
+        k = re.sub('[^0-9]', '', file)
+        name = f"data-{k}.csv"
+
+        file_name = os.path.join(path, 'india', name)
+        sub.to_csv(file_name, encoding='utf-8-sig', index=False)
+```
+
+Once we have filtered the data to a more manageable data set, will process and clean the twitter data.
+
+```
+def process_data(path):
+
+    import os
+    import pandas as pd
+    from langdetect import detect, DetectorFactory
+    from tqdm import tqdm
+    import re
+
+    dirs = os.listdir(os.path.join(path, 'india'))
+
+    new_path = os.path.join(path, 'finetune')
+
+    if not os.path.exists(new_path):
+        os.makedirs(new_path)
+
+    for file in tqdm(dirs, total=len(dirs)):
+
+        DetectorFactory.seed = 42
+
+        file_path = os.path.join(path, 'india', file)
+        tw = pd.read_csv(file_path, sep=',')
+
+        mask = tw['Text'].str.contains('@', na=False)
+        tw = tw[~mask]
+
+        tw = tw.loc[tw["Text"].str.len() >= 50]
+
+        def detect_my(text):
+            try:
+                return detect(text)
+            except:
+                return 'unknown'
+
+        d = []
+
+        for index, row in tqdm(tw.iterrows(), total=tw.shape[0]):
+
+            replacements = [
+                (r"#[A-Za-z0-9_]+", ""),
+                (r"http\S+", ""),
+                (r"www.\S+", ""),
+                ("^\s+", ""),
+                (r"[\?\.\!]+(?=[\?\.\!])", ""),
+                (" +", " "),
+                (" &amp", "")
+            ]
+
+            text = row['Text']
+
+            for old, new in replacements:
+                text = re.sub(old, new, text)
+
+            if len(text) >= 50:
+                lang = detect_my(text)
+            else:
+                lang = 'unknown'
+
+            d.append(
+                {   
+                    'City': row['City'],
+                    'Geohash': row['Geohash'],
+                    'Lang': row['Lang'],
+                    'Langid': lang,
+                    'Text': text
+                }
+            )
+
+        d = pd.DataFrame(d)
+        d = d.drop_duplicates()
+        d = d.loc[d["Langid"] != 'unknown']
+        d = d.loc[d["Langid"].isin(['en', 'es', 'hi', 'ml', 'ta'])]
+
+        k = re.sub('[^0-9]', '', file)
+        name = f"finetune-{k}.csv"
+
+        file_name = os.path.join(path, 'finetune', name)
+        d.to_csv(file_name, encoding='utf-8-sig', index=False)
+```
+
+At this stage this loop is still running, but once we have this data we will also create some simulated language data by transliterating the Hindi, Malayalam, and Tamil scripts using the `IndicNLP-Transliteration` package from `AI4Bharat`.
+
+Once this is done, we will retrain `XLM-RoBERTa` for each of the language conditions with this training data using the following code:
+
+```
+def retrain_plm(path, file):
+
+    """Retrain XLM-RoBERTa with social media language"""
+    
+    file = r'{}'.format(path)
+    
+    from transformers import XLMRobertaTokenizer, XLMRobertaForMaskedLM
+
+    tokenizer = XLMRobertaTokenizer.from_pretrained('xlm-roberta-base')
+    model = XLMRobertaForMaskedLM.from_pretrained('xlm-roberta-base')
+    
+    from transformers import LineByLineTextDataset
+
+    dataset = LineByLineTextDataset(
+        tokenizer=tokenizer,
+        file_path=file,
+        block_size=512,
+    )
+    
+    from transformers import DataCollatorForLanguageModeling
+
+    data_collator = DataCollatorForLanguageModeling(
+        tokenizer=tokenizer, mlm=True, mlm_probability=0.15
+    )
+    
+    from transformers import Trainer, TrainingArguments
+
+    training_args = TrainingArguments(
+        output_dir="./roberta-retrained",
+        overwrite_output_dir=True,
+        num_train_epochs=8,
+        per_device_train_batch_size=48,
+        save_steps=500,
+        save_total_limit=2,
+        seed=1
+    )
+
+    trainer = Trainer(
+        model=model,
+        args=training_args,
+        data_collator=data_collator,
+        train_dataset=dataset
+    )
+    
+    trainer.train()
+    trainer.save_model("./roberta-retrained")
+```
+ 
+Matt is also working on character injection on the validation data to upsample the training data. We will include this shortly. Once we have the fine-tuned PLMs and the modified training data, we will train the classification task too see if there's an improvement on the evaluation metrics.
+ 
 ## Major Milestones
 
 * Retrieve baseline measures for all conditions with XLM-Roberta with the same parameters.
