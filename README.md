@@ -1,8 +1,14 @@
-# Language Technology for Equality, Diversity and Inclusion (LTED)
+# Language Technology for Equality, Diversity and Inclusion (LTEDI)
+
+Participants will be provided with sentences in comment, extracted from social. Given a comments, a system must predict whether or not it contains any form of homophobia/transphobia. The seed data for this task is the Homophobia/Transphobia Detection dataset [1], a collection of comments from social media. The comments are manually annotated to show  whether the text contains homophobia/transphobia.
+
+This is a comment / post level classification task. Given a Youtube comment, the systems submitted by the participants should classify it'. The participants will be provided development, training and test dataset in English, Spanish, Hindi, Tamil, and Malayalam. This is the first shared task on Homophobia/Transphobia Detection.
+
+Source: https://codalab.lisn.upsaclay.fr/competitions/11077
 
 ## Background
 
-There are two objectives in the current shared task, to create a multiclass classification model. There are five three-class language conditions (English, Hindi, Malayalam, Spanish, and Tamil) and three seven-class language conditions (English, Malayalam, Hindi).
+The objective of this shared task is to create a multiclass classification model. There are five three-class language conditions (English, Hindi, Malayalam, Spanish, and Tamil) and three seven-class language conditions (English, Malayalam, Hindi).
 
 The previous shared task was a three-class multiclass classification model for the following language conditions: English, Tamil, and English-Tamil.
 
@@ -21,8 +27,6 @@ The results found that English had high accuracy while Tamil and English-Tamil c
 ## Proposed Methodology
 
 Instead of using individual PLMs for each language condition, we use XLM-RoBERTa and with social media language data Twitter and using the same hyperparameters to test whether fine-tuning for register increases accuracy as measured by F1.
-
-
 
 ## Example Code
 
@@ -293,8 +297,44 @@ def retrain_plm(path, file):
     trainer.train()
     trainer.save_model("./roberta-retrained")
 ```
- 
-Matt is also working on character injection on the validation data to upsample the training data. We will include this shortly. Once we have the fine-tuned PLMs and the modified training data, we will train the classification task too see if there's an improvement on the evaluation metrics.
+
+Another modification we are making upsample the training data in order to reduce class imbalance. Due to the limited number of instances for some classes, we will combine the training and validation data. We will insert random words and inject random characters to increase the number of instances using the following functions:
+
+```
+import pandas as pd
+import os
+import random
+import string
+import numpy as np
+from simpletransformers.classification import ClassificationModel
+
+# Random insertion function
+def random_insertion(sentence, p=1/3):
+    words = sentence.split()
+    n = int(len(words) * p)
+    words_to_augment = np.random.choice(words, n)
+    
+    for i, word in enumerate(words):
+        if word in words_to_augment and len(word) > 3:
+            char = random.choice(string.ascii_letters)
+            index = random.randint(0, len(word))
+            words[i] = word[:index] + char + word[index:]
+            
+    return ' '.join(words)
+
+# Data augmentation function
+def augment_text(df, augment_function):
+    df_sample_1 = df[df['labels'].isin([1, 2])].copy()
+    df_sample_2 = df_sample_1.copy()
+    
+    df_sample_1['text'] = df_sample_1['text'].apply(augment_function)
+    df_sample_2['text'] = df_sample_2['text'].apply(augment_function)
+    
+    df_augmented = pd.concat([df, df_sample_1, df_sample_2])
+    return df_augmented
+```
+
+Once we have the fine-tuned PLMs and the modified training data, we will train the classification task too see if there's an improvement on the evaluation metrics.
  
 ## Major Milestones
 
