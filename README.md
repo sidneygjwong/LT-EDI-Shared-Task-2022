@@ -332,7 +332,7 @@ Therefore, we have eight sets of finetuning data with the following specificatio
 | Script-mixed Malayalam | 37,500 | 12,500 |
 | Script-mixed Tamil | 37,500 | 12,500 |
 
-We retrained `XLM-RoBERTa` for each of the language conditions with this training data using the following code:
+The finetuning data is available in this repository. We retrained `XLM-RoBERTa` for each of the language conditions with this training data on Google Colab (with access to compute units) using the following code:
 
 ```
 def retrain_plm(condition):
@@ -384,6 +384,13 @@ def retrain_plm(condition):
     trainer.train()
     trainer.save_model(model_name)
 ```
+```
+lang = ['en', 'es', 'hi', 'ml', 'ta']
+
+for i in tqdm(lang, total=len(lang)):
+    retrain_plm(i)
+```
+Once the retraining was complete, we zipped the retrained RoBERTa models and saved them locally. Ideally, we should be able to run through the different language conditions with a for loop, but we maxed out the RAM of the virtual machine.
 
 Another modification we are making upsample the training data in order to reduce class imbalance. Due to the limited number of instances for some classes, we will combine the training and validation data. We will insert random words and inject random characters to increase the number of instances using the following functions:
 
