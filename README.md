@@ -245,23 +245,110 @@ def process_data(path):
         d.to_csv(file_name, encoding='utf-8-sig', index=False)
 ```
 
-At this stage this loop is still running, but once we have this data we will also create some simulated language data by transliterating the Hindi, Malayalam, and Tamil scripts using the `IndicNLP-Transliteration` package from `AI4Bharat`.
-
-Once this is done, we will retrain `XLM-RoBERTa` for each of the language conditions with this training data using the following code:
+As a side experiment, we have created another set of finetuning language data by transliterating/romanising a portion of the the Hindi, Malayalam, and Tamil language data using the `IndicNLP-Transliteration` package from `AI4Bharat` to simulate script-mixing.
 
 ```
-def retrain_plm(path, file):
+import os
+import pandas as pd
+from tqdm import tqdm
+from ai4bharat.transliteration import XlitEngine
+from sklearn.model_selection import train_test_split
+import re
+
+path = "C:/Users/sidne/data"
+dirs = os.listdir(os.path.join(path, 'finetune'))
+
+new_path = os.path.join(path, 'retrain')
+
+if not os.path.exists(new_path):
+    os.makedirs(new_path)
+
+dfs = []
+
+for file in tqdm(dirs, total=len(dirs)):
+    
+    file_path = os.path.join(path, 'finetune', file)
+    tw = pd.read_csv(file_path, sep=',')
+    
+    dfs.append(tw)
+    df = pd.concat(dfs)
+ 
+lang = ['en', 'es', 'hi', 'ml', 'ta']
+
+for i in tqdm(lang, total=len(lang)):
+
+    output = df[df['Langid'] == i]
+    output = output['Text'].sample(n=50000, random_state=42, replace=True)
+        
+    name = f"retrain-{i}.txt"
+    file_name = os.path.join(path, 'retrain', name)
+        
+    output.to_csv(file_name, encoding='utf-8-sig', header=None, sep=' ', mode='a', index=False)
+
+lang = ['hi', 'ml', 'ta']
+
+for i in tqdm(lang, total=len(lang)):
+
+    d = []
+    
+    output = df[df['Langid'] == i]
+    output = output['Text'].sample(n=50000, random_state=42, replace=True)
+    
+    output = pd.DataFrame(output)
+    
+    dev, rom = train_test_split(output, test_size=0.25)
+    
+    e = XlitEngine(src_script_type="indic", beam_width=10, rescore=False)
+    
+    for index, row in tqdm(rom['Text'].items(), total=rom.shape[0]):
+        text = e.translit_sentence(row, lang_code=i)
+        
+        d.append(
+            {
+            'Text': text,
+            }
+        )
+        
+    d = pd.DataFrame(d)
+    
+    new = pd.concat([dev, d], ignore_index=True, sort=False)
+    new = new.sample(frac = 1)
+    
+    name = f"retrain-rom-{i}.txt"
+    file_name = os.path.join(path, 'retrain', name)
+        
+    new.to_csv(file_name, encoding='utf-8-sig', header=None, sep=' ', mode='a', index=False)
+```
+Therefore, we have eight sets of finetuning data with the following specifications:
+
+| Language | Indic | Latin |
+| ----- | ----- | ----- |
+| English | - | 50,000 |
+| Spanish | - | 50,000 |
+| Hindi | 50,000 | - |
+| Malayalam | 50,000 | - |
+| Tamil | 50,000 | - |
+| Script-mixed Hindi | 37,500 | 12,500 |
+| Script-mixed Malayalam | 37,500 | 12,500 |
+| Script-mixed Tamil | 37,500 | 12,500 |
+
+We retrained `XLM-RoBERTa` for each of the language conditions with this training data using the following code:
+
+```
+def retrain_plm(condition):
 
     """Retrain XLM-RoBERTa with social media language"""
-    
-    file = r'{}'.format(path)
     
     from transformers import XLMRobertaTokenizer, XLMRobertaForMaskedLM
 
     tokenizer = XLMRobertaTokenizer.from_pretrained('xlm-roberta-base')
     model = XLMRobertaForMaskedLM.from_pretrained('xlm-roberta-base')
     
+    model_name = f"./roberta-retrained-{condition}"
+
     from transformers import LineByLineTextDataset
+
+    file = f"retrain-{condition}.txt"
 
     dataset = LineByLineTextDataset(
         tokenizer=tokenizer,
@@ -278,10 +365,10 @@ def retrain_plm(path, file):
     from transformers import Trainer, TrainingArguments
 
     training_args = TrainingArguments(
-        output_dir="./roberta-retrained",
+        output_dir=model_name,
         overwrite_output_dir=True,
-        num_train_epochs=8,
-        per_device_train_batch_size=48,
+        num_train_epochs=4,
+        per_device_train_batch_size=24,
         save_steps=500,
         save_total_limit=2,
         seed=1
@@ -295,7 +382,7 @@ def retrain_plm(path, file):
     )
     
     trainer.train()
-    trainer.save_model("./roberta-retrained")
+    trainer.save_model(model_name)
 ```
 
 Another modification we are making upsample the training data in order to reduce class imbalance. Due to the limited number of instances for some classes, we will combine the training and validation data. We will insert random words and inject random characters to increase the number of instances using the following functions:
