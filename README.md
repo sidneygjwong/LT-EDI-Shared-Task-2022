@@ -335,60 +335,47 @@ Therefore, we have eight sets of finetuning data with the following specificatio
 The finetuning data is available in this repository. We retrained `XLM-RoBERTa` for each of the language conditions with this training data on Google Colab (with access to compute units) using the following code:
 
 ```
-def retrain_plm(condition):
+def retrain_xlmroberta(condition, path):
 
-    """Retrain XLM-RoBERTa with social media language"""
-    
-    from transformers import XLMRobertaTokenizer, XLMRobertaForMaskedLM
+  import pandas as pd
+  import os
+  from simpletransformers.language_modeling import LanguageModelingModel
+  from sklearn.model_selection import train_test_split
 
-    tokenizer = XLMRobertaTokenizer.from_pretrained('xlm-roberta-base')
-    model = XLMRobertaForMaskedLM.from_pretrained('xlm-roberta-base')
-    
-    model_name = f"./roberta-retrained-{condition}"
+  train_file = os.path.join(path, f"retrain-{condition}.txt")
+  test_file = os.path.join(path, f"test-{condition}.txt")
 
-    from transformers import LineByLineTextDataset
+  model_args = {
+      "reprocess_input_data":True,
+      "overwrite_output_dir":True,
+      "output_dir":f"retrain",
+      "best_model_dir":f"retrain/best_model",
+      "manual_seed":42,
+      "evaluate_during_training":True,
+      "evaluate_during_training_steps":500,
+      "num_train_epochs":8,
+      "dataset_type":"simple",
+      "use_multiprocessing":False,
+      "use_multiprocessing_for_evaluation":False
+      }
 
-    file = f"retrain-{condition}.txt"
+  model = LanguageModelingModel(
+      "xlmroberta",
+      "xlm-roberta-base",
+      args=model_args,
+      use_cuda=True,
+      train_files=train_file
+  )
 
-    dataset = LineByLineTextDataset(
-        tokenizer=tokenizer,
-        file_path=file,
-        block_size=512,
-    )
-    
-    from transformers import DataCollatorForLanguageModeling
-
-    data_collator = DataCollatorForLanguageModeling(
-        tokenizer=tokenizer, mlm=True, mlm_probability=0.15
-    )
-    
-    from transformers import Trainer, TrainingArguments
-
-    training_args = TrainingArguments(
-        output_dir=model_name,
-        overwrite_output_dir=True,
-        num_train_epochs=4,
-        per_device_train_batch_size=24,
-        save_steps=500,
-        save_total_limit=2,
-        seed=1
-    )
-
-    trainer = Trainer(
-        model=model,
-        args=training_args,
-        data_collator=data_collator,
-        train_dataset=dataset
-    )
-    
-    trainer.train()
-    trainer.save_model(model_name)
+  model.train_model(train_file, eval_file=test_file)
 ```
 ```
 lang = ['en', 'es', 'hi', 'ml', 'ta']
 
+path = ""
+
 for i in tqdm(lang, total=len(lang)):
-    retrain_plm(i)
+    retrain_xlmroberta(path, i)
 ```
 Once the retraining was complete, we zipped the retrained RoBERTa models and saved them locally. Ideally, we should be able to run through the different language conditions with a for loop, but we maxed out the RAM of the virtual machine.
 
